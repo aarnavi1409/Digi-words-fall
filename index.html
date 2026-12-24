@@ -1,0 +1,1780 @@
+Rebuild this "physics drop" section 1:1 — content falls into a box with 2D rigid-body physics, bounces and stacks, and the cursor grabs and throws it. Physics: matter-js 0.20.0; drawing: one Canvas 2D at devicePixelRatio (≤ 2, ≤ 4 MP).
+
+The behaviour IS the code below — port engine.ts verbatim, mount it with the host snippet, and feed it the exact params and bodies.
+
+Setup: `npm i matter-js@0.20.0` — the exact version the preview runs. engine.ts is TypeScript and imports matter's types (`import type * as MatterNS from "matter-js"`), so in a TypeScript project also `npm i -D @types/matter-js@0.20.2` (matter-js ships no types). The React host below inlines the params and bodies — with it the two JSON blocks are reference only. For the plain-module host, save them as `physics-drop.params.json` and `physics-drop.bodies.json` next to it; its last lines mount it into `.physics-drop`.
+
+What matches and what doesn't: each body's spawn point along the entry edge (and a heap's extra height), starting angle and spin come from `Math.random`, so the pile lands differently on every load and every replay — in the preview too. The look (sizes, colours, physics, how it drops and settles) is what matches 1:1, not the exact pile.
+
+## What it shows
+Content (in order, each dropped 1×): "React", "Next.js", "TypeScript", "Node", "Figma", "Postgres", "Tailwind", "GraphQL", "Docker", "Rust", "Python", "Swift", [mark: Code], [mark: Stack], [mark: Hex], [mark: Bolt].
+Bodies: style "pill" (filled), corner radius 0.4; font General Sans 600, 24–32 px at an 800 × 800 frame (scale = clamp(√(width × height) / 800, 0.5, 1.6)). A text item that is only emoji drops as a round emoji body.
+Colours: the palette, cycled — #2b2f3a, #3a4150, #5b8cff, #e8ecf4 — on #0c0d11; text ink automatic (#111114 on light fills, #ffffff on dark — relative luminance > 0.6).
+Physics: gravity 1 (×0.001) at 90° (90 = down), bounce 0.3, friction 0.3, air drag 0.01; walls: a closed box (floor, sides, and a lid that closes once everything has dropped in).
+Spawn: one at a time, every 110 ms; the drop starts when the section scrolls into view.
+Pointer: grab a body (a 0.2-stiffness constraint at the grab point) and throw it — release velocity × 1; a moving mouse shoves nearby bodies (push 1).
+Font: the preview used **General Sans 600** (Fontshare, free — ITF Free Font License). Text widths, and so every chip's size, follow the face exactly, so load it before the first draw: `<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap">` (or self-host its woff2), then `await document.fonts.load('600 64px "General Sans"')` before rasterising. Using your own display face instead is fine — set its family in place of "General Sans"; shapes and widths will then follow your face, not the preview's.
+
+Marks (image sources on a 64 × 64 box, drawn in `currentColor`). The engine draws them with drawImage, which can't recolour, so bake the colour in before loading: replace every `currentColor` with the tone — the ink, since this look's chips are filled: #111114 on a fill with luma > 0.6, else #ffffff — and load the SVG as a `data:image/svg+xml` URL (the host below does exactly this):
+```svg
+<!-- mark:code -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64"><path d="M20 18 6 32l14 14M44 18l14 14-14 14M37 11 27 53" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<!-- mark:stack -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64"><path d="M32 6 60 20 32 34 4 20z" fill="currentColor"/><path d="M4 32l28 14 28-14M4 44l28 14 28-14" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/></svg>
+<!-- mark:hex -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64"><path d="M32 4 56.2 18v28L32 60 7.8 46V18zM32 15 46.7 23.5v17L32 49l-14.7-8.5v-17z" fill="currentColor" fill-rule="evenodd"/></svg>
+<!-- mark:bolt -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64"><path d="M39 3 12 37h17l-4 24 27-34H35z" fill="currentColor"/></svg>
+```
+
+## Exact engine params (DropParams)
+```json
+{
+  "gravity": 1,
+  "angle": 90,
+  "bounce": 0.3,
+  "friction": 0.3,
+  "drag": 0.01,
+  "spawn": "stagger",
+  "staggerMs": 110,
+  "walls": "box",
+  "grab": true,
+  "throwStrength": 1,
+  "hoverPush": 1,
+  "style": "pill",
+  "sizeMin": 24,
+  "sizeMax": 32,
+  "radius": 0.4,
+  "filled": true,
+  "ink": "",
+  "background": "#0c0d11",
+  "fontFamily": "\"General Sans\", system-ui, sans-serif",
+  "fontWeight": 600
+}
+```
+
+## Exact bodies (DropItem[] — the host's `toItems` turns each `image` name into a loaded HTMLImageElement)
+`sizeT` (0–1, where a body sits between sizeMin and sizeMax) is FNV-1a of the body's key — the preview computes it the same way, so the uneven spread (keys that differ in one character land close together) is the real look: use the values as given, don't re-randomise them.
+```json
+[
+ {
+  "key": "t0",
+  "kind": "text",
+  "text": "React",
+  "color": "#2b2f3a",
+  "sizeT": 0.0362
+ },
+ {
+  "key": "t1",
+  "kind": "text",
+  "text": "Next.js",
+  "color": "#3a4150",
+  "sizeT": 0.0323
+ },
+ {
+  "key": "t2",
+  "kind": "text",
+  "text": "TypeScript",
+  "color": "#5b8cff",
+  "sizeT": 0.0284
+ },
+ {
+  "key": "t3",
+  "kind": "text",
+  "text": "Node",
+  "color": "#e8ecf4",
+  "sizeT": 0.0245
+ },
+ {
+  "key": "t4",
+  "kind": "text",
+  "text": "Figma",
+  "color": "#2b2f3a",
+  "sizeT": 0.0518
+ },
+ {
+  "key": "t5",
+  "kind": "text",
+  "text": "Postgres",
+  "color": "#3a4150",
+  "sizeT": 0.0479
+ },
+ {
+  "key": "t6",
+  "kind": "text",
+  "text": "Tailwind",
+  "color": "#5b8cff",
+  "sizeT": 0.044
+ },
+ {
+  "key": "t7",
+  "kind": "text",
+  "text": "GraphQL",
+  "color": "#e8ecf4",
+  "sizeT": 0.0401
+ },
+ {
+  "key": "t8",
+  "kind": "text",
+  "text": "Docker",
+  "color": "#2b2f3a",
+  "sizeT": 0.0675
+ },
+ {
+  "key": "t9",
+  "kind": "text",
+  "text": "Rust",
+  "color": "#3a4150",
+  "sizeT": 0.0636
+ },
+ {
+  "key": "t10",
+  "kind": "text",
+  "text": "Python",
+  "color": "#5b8cff",
+  "sizeT": 0.916
+ },
+ {
+  "key": "t11",
+  "kind": "text",
+  "text": "Swift",
+  "color": "#e8ecf4",
+  "sizeT": 0.9199
+ },
+ {
+  "key": "tm0",
+  "kind": "image",
+  "image": "mark:code",
+  "color": "#2b2f3a",
+  "sizeT": 0.9496
+ },
+ {
+  "key": "tm1",
+  "kind": "image",
+  "image": "mark:stack",
+  "color": "#3a4150",
+  "sizeT": 0.9535
+ },
+ {
+  "key": "tm2",
+  "kind": "image",
+  "image": "mark:hex",
+  "color": "#5b8cff",
+  "sizeT": 0.9417
+ },
+ {
+  "key": "tm3",
+  "kind": "image",
+  "image": "mark:bolt",
+  "color": "#e8ecf4",
+  "sizeT": 0.9456
+ }
+]
+```
+
+## Frame
+- The canvas fills its container; walls sit on the container's edges and rebuild on resize. Lengths scale with the frame's area (an 800 × 800 frame is the reference).
+Reference frame (the tool's preview box when this prompt was copied — a REFERENCE, not a size to reproduce):
+- Build the effect responsive: size the canvas/element to whatever container it is mounted in — a full-screen background, a hero, a card — and recompute on resize. Do NOT hard-code the numbers below as the component's size.
+- They tell you the scale the look was judged at, so size-dependent values (cell sizes, point sizes, radii, grain) can be scaled to the real container, and so a render at exactly this size can be compared 1:1 with the preview.
+- Frame: 797×566 CSS px (landscape, ≈1.41:1).
+- Canvas: same box; backing store 1395×991 px at devicePixelRatio 1.75.
+- Layout: the effect fills the frame edge-to-edge (full-bleed, no letterboxing).
+
+## Host
+Save the React host as `src/components/PhysicsDropSection.tsx` (the engine at `src/lib/physics-drop/engine.ts`) and render it where the section goes: `<PhysicsDropSection />` — it fills its parent's width, 30rem tall (`height` prop). Not on Next.js? Drop the `"use client"` line. The `@/` import needs the alias (tsconfig `paths` `"@/*": ["./src/*"]`, and in Vite `resolve.alias: { "@": "/src" }`) — or make it a relative path. The params and bodies are inlined in it (the same as the JSON blocks above).
+In your page's `<head>` (the host waits for the face before measuring any text):
+```html
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap">
+```
+The grab cursor — save as `src/components/physics-drop.css` (the host imports it):
+```css
+.physics-drop canvas[data-over] { cursor: grab; }
+.physics-drop canvas[data-grabbing] { cursor: grabbing; }
+```
+```tsx
+"use client";
+
+import { useEffect, useRef } from "react";
+import Matter from "matter-js";
+import { PhysicsDrop, supportsPhysicsDrop, type DropItem, type DropParams } from "@/lib/physics-drop/engine";
+import "./physics-drop.css";
+
+// The "Exact engine params" and "Exact bodies" JSON above, typed.
+const PARAMS: DropParams = {
+  "gravity": 1,
+  "angle": 90,
+  "bounce": 0.3,
+  "friction": 0.3,
+  "drag": 0.01,
+  "spawn": "stagger",
+  "staggerMs": 110,
+  "walls": "box",
+  "grab": true,
+  "throwStrength": 1,
+  "hoverPush": 1,
+  "style": "pill",
+  "sizeMin": 24,
+  "sizeMax": 32,
+  "radius": 0.4,
+  "filled": true,
+  "ink": "",
+  "background": "#0c0d11",
+  "fontFamily": "\"General Sans\", system-ui, sans-serif",
+  "fontWeight": 600
+};
+type Body = Omit<DropItem, "image"> & { image?: string };
+const BODIES: Body[] = [
+ {
+  "key": "t0",
+  "kind": "text",
+  "text": "React",
+  "color": "#2b2f3a",
+  "sizeT": 0.0362
+ },
+ {
+  "key": "t1",
+  "kind": "text",
+  "text": "Next.js",
+  "color": "#3a4150",
+  "sizeT": 0.0323
+ },
+ {
+  "key": "t2",
+  "kind": "text",
+  "text": "TypeScript",
+  "color": "#5b8cff",
+  "sizeT": 0.0284
+ },
+ {
+  "key": "t3",
+  "kind": "text",
+  "text": "Node",
+  "color": "#e8ecf4",
+  "sizeT": 0.0245
+ },
+ {
+  "key": "t4",
+  "kind": "text",
+  "text": "Figma",
+  "color": "#2b2f3a",
+  "sizeT": 0.0518
+ },
+ {
+  "key": "t5",
+  "kind": "text",
+  "text": "Postgres",
+  "color": "#3a4150",
+  "sizeT": 0.0479
+ },
+ {
+  "key": "t6",
+  "kind": "text",
+  "text": "Tailwind",
+  "color": "#5b8cff",
+  "sizeT": 0.044
+ },
+ {
+  "key": "t7",
+  "kind": "text",
+  "text": "GraphQL",
+  "color": "#e8ecf4",
+  "sizeT": 0.0401
+ },
+ {
+  "key": "t8",
+  "kind": "text",
+  "text": "Docker",
+  "color": "#2b2f3a",
+  "sizeT": 0.0675
+ },
+ {
+  "key": "t9",
+  "kind": "text",
+  "text": "Rust",
+  "color": "#3a4150",
+  "sizeT": 0.0636
+ },
+ {
+  "key": "t10",
+  "kind": "text",
+  "text": "Python",
+  "color": "#5b8cff",
+  "sizeT": 0.916
+ },
+ {
+  "key": "t11",
+  "kind": "text",
+  "text": "Swift",
+  "color": "#e8ecf4",
+  "sizeT": 0.9199
+ },
+ {
+  "key": "tm0",
+  "kind": "image",
+  "image": "mark:code",
+  "color": "#2b2f3a",
+  "sizeT": 0.9496
+ },
+ {
+  "key": "tm1",
+  "kind": "image",
+  "image": "mark:stack",
+  "color": "#3a4150",
+  "sizeT": 0.9535
+ },
+ {
+  "key": "tm2",
+  "kind": "image",
+  "image": "mark:hex",
+  "color": "#5b8cff",
+  "sizeT": 0.9417
+ },
+ {
+  "key": "tm3",
+  "kind": "image",
+  "image": "mark:bolt",
+  "color": "#e8ecf4",
+  "sizeT": 0.9456
+ }
+];
+
+// The marks' SVG bodies on a 64 × 64 box, painted in currentColor (baked in before loading).
+const MARKS: Record<string, string> = {
+  "code": "<path d=\"M20 18 6 32l14 14M44 18l14 14-14 14M37 11 27 53\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+  "stack": "<path d=\"M32 6 60 20 32 34 4 20z\" fill=\"currentColor\"/><path d=\"M4 32l28 14 28-14M4 44l28 14 28-14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"6\" stroke-linejoin=\"round\"/>",
+  "hex": "<path d=\"M32 4 56.2 18v28L32 60 7.8 46V18zM32 15 46.7 23.5v17L32 49l-14.7-8.5v-17z\" fill=\"currentColor\" fill-rule=\"evenodd\"/>",
+  "bolt": "<path d=\"M39 3 12 37h17l-4 24 27-34H35z\" fill=\"currentColor\"/>",
+};
+const markUrl = (id: string, tone: string) =>
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">${(MARKS[id] ?? "").replace(/currentColor/g, tone)}</svg>`,
+  );
+const luma = (hex: string) => {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+const markTone = (color: string): string => (luma(color) > 0.6 ? "#111114" : "#ffffff");
+
+const loadImage = (src: string) =>
+  new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+
+// "mark:<id>" → the mark above, coloured.
+const toItems = (bodies: Body[], _logoUrl?: (name: string) => string): Promise<DropItem[]> =>
+  Promise.all(
+    bodies.map(async ({ image, ...body }): Promise<DropItem> => {
+      if (!image) return body;
+      const at = image.indexOf(":");
+      const src = markUrl(image.slice(at + 1), markTone(body.color));
+      return { ...body, image: src ? await loadImage(src) : null };
+    }),
+  );
+
+/** The section the bodies fall into: it fills its width, 30rem tall by default. */
+export default function PhysicsDropSection({
+  logoUrl,
+  height = "30rem",
+}: {
+  /** Where you serve the user's logo files. */
+  logoUrl?: (name: string) => string;
+  height?: string;
+}) {
+  const boxRef = useRef<HTMLElement>(null);
+  // Read through a ref: an inline `logoUrl` arrow is a new function on every
+  // parent render and must not re-drop the pile.
+  const logoUrlRef = useRef(logoUrl);
+  useEffect(() => {
+    logoUrlRef.current = logoUrl;
+  });
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || !supportsPhysicsDrop()) return; // needs Canvas 2D roundRect
+    let cancelled = false;
+    let engine: PhysicsDrop | null = null;
+    // A fresh canvas per mount (React StrictMode mounts, disposes, mounts again).
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+    box.appendChild(canvas);
+    void (async () => {
+      await document.fonts.load('600 64px "General Sans"'); // load the face — fonts.ready alone won't fetch an unused one
+      if (cancelled) return;
+      engine = new PhysicsDrop(Matter, box, canvas, PARAMS);
+      const items = await toItems(BODIES, logoUrlRef.current);
+      if (cancelled) return;
+      engine.setItems(items);
+      // Reduced motion: the settled pile, no drop, no loop.
+      engine.setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    })();
+    return () => {
+      cancelled = true;
+      engine?.dispose();
+      canvas.remove();
+    };
+  }, []);
+
+  return <section ref={boxRef} className="physics-drop" style={{ position: "relative", overflow: "hidden", height }} />;
+}
+```
+Without React — the same thing as a plain ES module (top-level await):
+```js
+import Matter from "matter-js";          // npm i matter-js@0.20.0
+import { PhysicsDrop, supportsPhysicsDrop } from "./engine";
+// The two JSON blocks above, saved next to this file (any bundler imports JSON;
+// in a bare <script type="module"> add: with { type: "json" }).
+import PARAMS from "./physics-drop.params.json";
+import BODIES from "./physics-drop.bodies.json";
+
+// The marks' SVG bodies on a 64 × 64 box, painted in currentColor. drawImage
+// can't recolour an image, so the colour is baked in before loading: every
+// currentColor is replaced with the tone, and the SVG loads as a data URL.
+const MARKS = {
+  "code": "<path d=\"M20 18 6 32l14 14M44 18l14 14-14 14M37 11 27 53\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+  "stack": "<path d=\"M32 6 60 20 32 34 4 20z\" fill=\"currentColor\"/><path d=\"M4 32l28 14 28-14M4 44l28 14 28-14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"6\" stroke-linejoin=\"round\"/>",
+  "hex": "<path d=\"M32 4 56.2 18v28L32 60 7.8 46V18zM32 15 46.7 23.5v17L32 49l-14.7-8.5v-17z\" fill=\"currentColor\" fill-rule=\"evenodd\"/>",
+  "bolt": "<path d=\"M39 3 12 37h17l-4 24 27-34H35z\" fill=\"currentColor\"/>",
+};
+const markUrl = (id, tone) =>
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">${MARKS[id].replace(/currentColor/g, tone)}</svg>`,
+  );
+const luma = (hex) => {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+// This look's chips are filled, so a mark is painted in the ink (automatic: #111114 on a fill with luma > 0.6, else #ffffff).
+const markTone = (color) => (luma(color) > 0.6 ? "#111114" : "#ffffff");
+
+const loadImage = (src) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+
+// BODIES JSON → DropItem[]: every `image` name becomes a loaded HTMLImageElement.
+// "mark:<id>" → the mark above, coloured; "logo:<name>" → the user's own file, as-is
+// (logoUrl(name) returns its URL; omit it when the look has no logos).
+const toItems = (BODIES, logoUrl) =>
+  Promise.all(
+    BODIES.map(async ({ image, ...body }) => {
+      if (!image) return body;
+      const at = image.indexOf(":");
+      const type = image.slice(0, at);
+      const name = image.slice(at + 1);
+      const src = type === "mark" ? markUrl(name, markTone(body.color)) : logoUrl?.(name);
+      return { ...body, image: src ? await loadImage(src) : null };
+    }),
+  );
+
+// container: position:relative; overflow:hidden; height: e.g. 30rem.
+// canvas: display:block; width:100%; height:100%; touch-action:none
+//   (cursor: grab over a body — the engine sets data-over / data-grabbing).
+async function mount(container, canvas, PARAMS, BODIES, logoUrl) {
+  if (!supportsPhysicsDrop()) return null;    // needs Canvas 2D roundRect
+  await document.fonts.load('600 64px "General Sans"'); // load the face — fonts.ready alone won't fetch an unused one
+  const engine = new PhysicsDrop(Matter, container, canvas, PARAMS);
+  // Starts when 30% of the container is on screen, pauses off-screen.
+  engine.setItems(await toItems(BODIES, logoUrl));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  engine.setStill(reduce.matches);           // a settled pile, no drop, no loop
+  return {
+    update: (next) => engine.setParams(next),
+    replay: () => engine.replay(),
+    dispose: () => engine.dispose(),
+  };
+}
+
+// Use it (an ES module — top-level await): the container is the section the bodies
+// fall into; the canvas fills it. Markup: <section class="physics-drop"></section>
+// (the host appends the canvas). Cursor CSS:
+//   .physics-drop canvas[data-over] { cursor: grab }
+//   .physics-drop canvas[data-grabbing] { cursor: grabbing }
+const container = document.querySelector(".physics-drop");
+Object.assign(container.style, { position: "relative", overflow: "hidden", height: "30rem" }); // any height
+const canvas = container.appendChild(document.createElement("canvas"));
+canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+const drop = await mount(container, canvas, PARAMS, BODIES);
+// drop?.dispose() on teardown (null when the browser lacks Canvas 2D roundRect).
+```
+
+## engine.ts — verbatim
+```ts
+/**
+ * Physics Drop — the engine: matter-js bodies drawn on one Canvas 2D.
+ *
+ * Words, pills, emoji, logo images and shapes fall into the frame, collide
+ * and stack; the pointer grabs and throws them and a moving cursor shoves
+ * them aside. matter-js does the rigid-body physics;
+ * this file builds the bodies from the content, keeps the walls on the
+ * frame, spawns (all at once / stagger / rain), recycles anything that
+ * leaves, and paints every body itself — analytic rounded rects, circles
+ * and polygons with the site's fonts, at devicePixelRatio, so text stays
+ * crisp. The rAF loop pauses off-screen and stops once the pile is at rest
+ * (every body asleep, colours settled); any change, the pointer or a resize
+ * wakes it. The drop starts the first time the frame scrolls into view.
+ *
+ * Every length is in CSS px and scales with the frame: `unit = clamp(√(width
+ * × height) / 800, 0.5, 1.6)` — an 800 × 800 px frame (or any frame of that
+ * area) is the reference.
+ */
+
+import type * as MatterNS from "matter-js";
+
+type Matter = typeof MatterNS;
+type Body = MatterNS.Body;
+type Vec = MatterNS.Vector;
+
+// ── Inputs ─────────────────────────────────────────────────────────────
+
+export type DropShape = "circle" | "square" | "triangle" | "hexagon" | "pill" | "diamond";
+export type DropStyle = "pill" | "card" | "circle" | "bare";
+export type DropSpawn = "all" | "stagger" | "rain";
+export type DropWalls = "box" | "top" | "floor";
+
+/** One body to drop — a content item (or one of its repeats). */
+export interface DropItem {
+  /** Stable per item copy: an edit re-shapes the body in place. */
+  key: string;
+  kind: "text" | "emoji" | "image" | "shape";
+  text?: string;
+  image?: HTMLImageElement | null;
+  shape?: DropShape;
+  /** Fill (or outline) colour, `#rrggbb`. */
+  color: string;
+  /** 0–1: where in the size range this item sits. */
+  sizeT: number;
+}
+
+export interface DropParams {
+  /** Gravity strength (1 = matter's default 0.001 scale). */
+  gravity: number;
+  /** Gravity direction in degrees, 90 = down. */
+  angle: number;
+  /** Restitution 0–1. */
+  bounce: number;
+  /** Surface friction 0–1. */
+  friction: number;
+  /** Air drag (matter `frictionAir`). */
+  drag: number;
+  spawn: DropSpawn;
+  /** Gap between drops (stagger / rain), ms. */
+  staggerMs: number;
+  walls: DropWalls;
+  grab: boolean;
+  /** Release velocity × this. */
+  throwStrength: number;
+  /** How hard a moving cursor shoves bodies (0 = off). */
+  hoverPush: number;
+  style: DropStyle;
+  /** Font size range, px at the 800 × 800 reference frame. */
+  sizeMin: number;
+  sizeMax: number;
+  /** Corner rounding 0–1 (cards, squares, polygons). */
+  radius: number;
+  filled: boolean;
+  /** Text on filled bodies: "" = automatic contrast. */
+  ink: string;
+  /** The stage colour, painted under the bodies. */
+  background: string;
+  /** Resolved CSS font family and weight for text. */
+  fontFamily: string;
+  fontWeight: number;
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────
+
+const STEP_MS = 1000 / 60;
+/** A body that moved farther than this in one step was placed (re-dropped,
+ *  resized), not carried: it is drawn where it is, never between. */
+const TELEPORT_PX = 160;
+const WALL = 400;
+/** Colours ease to a new look over ~0.8 s. */
+const COLOUR_TAU_S = 0.22;
+/** A pile this still for this long is put to sleep and the loop stops:
+ *  under 0.05 px and 0.0015 rad per step (3 px/s, 5°/s) for 1 s. */
+const QUIET_SPEED = 0.05;
+const QUIET_SPIN = 0.0015;
+const QUIET_STEPS = 60;
+const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+type Rgb = [number, number, number];
+
+const hexToRgb = (hex: string): Rgb => {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [128, 128, 128];
+};
+const rgbCss = ([r, g, b]: Rgb): string => `rgb(${r | 0},${g | 0},${b | 0})`;
+const easeRgb = (from: Rgb, to: Rgb, k: number): Rgb => [
+  from[0] + (to[0] - from[0]) * k,
+  from[1] + (to[1] - from[1]) * k,
+  from[2] + (to[2] - from[2]) * k,
+];
+const sameRgb = (a: Rgb, b: Rgb): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+/** Within a quarter of a level on every channel — the eye cannot tell. */
+const near = (a: Rgb, b: Rgb): boolean =>
+  Math.abs(a[0] - b[0]) < 0.25 && Math.abs(a[1] - b[1]) < 0.25 && Math.abs(a[2] - b[2]) < 0.25;
+/** Relative luminance 0–1 (sRGB, approximate). */
+const luma = ([r, g, b]: Rgb): number => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const INK_DARK: Rgb = [17, 17, 20];
+const INK_LIGHT: Rgb = [255, 255, 255];
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** The frame's scale against the 800 × 800 px reference. */
+export const frameUnit = (width: number, height: number): number =>
+  clamp(Math.sqrt(width * height) / 800, 0.5, 1.6);
+
+interface Geometry {
+  form: "rect" | "circle" | "poly";
+  w: number;
+  h: number;
+  /** Corner radius (rect) or chamfer (poly), px. */
+  corner: number;
+  sides: number;
+  fontPx: number;
+  /** Drawn image box (images). */
+  iw: number;
+  ih: number;
+}
+
+/** What a body's outline depends on — a change re-shapes it in place. */
+const signature = (item: DropItem, geo: Geometry): string =>
+  `${item.kind}|${item.text ?? ""}|${item.shape ?? ""}|${item.image?.src.length ?? 0}|` +
+  `${geo.form}|${geo.w.toFixed(1)}|${geo.h.toFixed(1)}|${geo.corner.toFixed(1)}`;
+
+interface Live {
+  item: DropItem;
+  body: Body;
+  geo: Geometry;
+  sig: string;
+  col: Rgb;
+  /** The colour it eases to (`item.color`), parsed once. */
+  to: Rgb;
+  /** `col` as CSS, and the automatic ink on it — rebuilt only when `col` moves. */
+  css: string;
+  inkCss: string;
+  /** The text's CSS font, rebuilt when the geometry or the params change. */
+  font: string;
+  fontOf: Geometry | null;
+  fontParams: DropParams | null;
+  /** The text as a bitmap for frames in motion (see `paint`), and its key. */
+  sprite: HTMLCanvasElement | null;
+  spriteKey: string;
+  /** Order it entered the world (rain recycles the oldest). */
+  born: number;
+  /** The pose before the last physics step, and that step's number — the
+   *  frame draws between it and the body's pose (render interpolation). */
+  px: number;
+  py: number;
+  pa: number;
+  pStep: number;
+}
+
+/** Can this browser run it (Canvas 2D with `roundRect`)? */
+export const supportsPhysicsDrop = (): boolean => {
+  if (typeof document === "undefined") return false;
+  const ctx = document.createElement("canvas").getContext("2d");
+  return !!ctx && typeof ctx.roundRect === "function";
+};
+
+// ── Engine ─────────────────────────────────────────────────────────────
+
+export class PhysicsDrop {
+  readonly canvas: HTMLCanvasElement;
+  private readonly M: Matter;
+  private readonly container: HTMLElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly engine: MatterNS.Engine;
+  private params: DropParams;
+  private items: DropItem[] = [];
+  private live = new Map<string, Live>();
+  /** Keys waiting to drop, in order. */
+  private queue: string[] = [];
+  private walls: Body[] = [];
+  private lidOn = false;
+  private width = 1;
+  private height = 1;
+  private dpr = 1;
+  private bg: Rgb;
+  private raf = 0;
+  /** The loop stopped because nothing moves (not because it is off-screen). */
+  private idle = false;
+  /** Physics steps in a row with every awake body nearly still. */
+  private quiet = 0;
+  /** `live` in paint order (by `born`), rebuilt only when that changes. */
+  private order: Live[] = [];
+  private orderDirty = true;
+  /** Emoji drawn once per (emoji, size) at the backing-store scale and then
+   *  blitted: a colour-emoji fillText re-rasterises the glyph every frame. */
+  private sprites = new Map<string, HTMLCanvasElement>();
+  /** Text widths by font and text — a preset switch measured every word
+   *  again (a `ctx.font` parse each), inside the click's long task. */
+  private textWidths = new Map<string, number>();
+  /** Marks and logos, pre-scaled to their drawn size: drawing an SVG image
+   *  re-renders the SVG on every call. */
+  private imageSprites = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>();
+  /** The font last set on the context during this paint. */
+  private paintFont = "";
+  private last = 0;
+  private acc = 0;
+  /** Physics steps taken by the loop, and how far the frame is into the next
+   *  one (0‥1) — `paint` draws each body that far between its two poses. */
+  private stepNo = 0;
+  private alpha = 1;
+  private visible = false;
+  private started = false;
+  private still = false;
+  private nextDrop = 0;
+  private clock = 0;
+  private born = 0;
+  private disposed = false;
+  private readonly ro: ResizeObserver;
+  private readonly io: IntersectionObserver;
+  // Pointer.
+  private drag: { constraint: MatterNS.Constraint; body: Body; id: number } | null = null;
+  private pointer: { x: number; y: number; t: number; vx: number; vy: number } | null = null;
+
+  constructor(M: Matter, container: HTMLElement, canvas: HTMLCanvasElement, params: DropParams) {
+    this.M = M;
+    this.container = container;
+    this.canvas = canvas;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D is unavailable.");
+    this.ctx = ctx;
+    this.params = params;
+    this.bg = hexToRgb(params.background);
+    this.engine = M.Engine.create({
+      enableSleeping: true,
+      positionIterations: 10,
+      velocityIterations: 8,
+    });
+    this.applyGravity();
+
+    this.resize();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(container);
+    this.io = new IntersectionObserver(
+      ([entry]) => {
+        this.visible = entry.isIntersecting;
+        if (this.visible && !this.started && !this.still) this.start();
+        if (this.visible) this.loop();
+        else this.stop();
+      },
+      { threshold: 0.3 },
+    );
+    this.io.observe(container);
+
+    canvas.addEventListener("pointerdown", this.onDown);
+    canvas.addEventListener("pointermove", this.onMove);
+    canvas.addEventListener("pointerup", this.onUp);
+    canvas.addEventListener("pointercancel", this.onUp);
+    canvas.addEventListener("pointerleave", this.onLeave);
+  }
+
+  // ── Public API ──
+
+  setParams(next: DropParams): void {
+    const prev = this.params;
+    this.params = next;
+    this.applyGravity();
+    for (const l of this.live.values()) this.applyMaterial(l.body);
+    if (prev.walls !== next.walls || prev.angle !== next.angle || prev.spawn !== next.spawn) {
+      this.buildWalls();
+    }
+    // A sleeping pile would ignore new gravity or walls: wake it.
+    if (prev.gravity !== next.gravity || prev.angle !== next.angle || prev.walls !== next.walls) {
+      this.wakeBodies();
+    }
+    // Geometry knobs re-shape every body in place.
+    if (
+      prev.style !== next.style ||
+      prev.sizeMin !== next.sizeMin ||
+      prev.sizeMax !== next.sizeMax ||
+      prev.radius !== next.radius ||
+      prev.fontFamily !== next.fontFamily ||
+      prev.fontWeight !== next.fontWeight
+    ) {
+      this.syncBodies();
+    }
+    if (this.still) this.settle();
+    else this.wake();
+  }
+
+  /** The content. New keys drop in, edited ones re-shape in place;
+   *  `replay` clears the box and drops it all afresh. */
+  setItems(items: DropItem[], replay = false): void {
+    this.items = items;
+    if (replay) {
+      this.replay();
+      return;
+    }
+    this.syncBodies();
+    if (this.still) this.settle();
+    else this.wake();
+  }
+
+  /** Clear the box and drop everything again. */
+  replay(): void {
+    if (this.still) {
+      this.settle();
+      return;
+    }
+    this.clearBodies();
+    this.started = false;
+    if (this.visible) this.start();
+    this.wake();
+  }
+
+  /** Reduced motion / static: a settled pile, no loop. */
+  setStill(still: boolean): void {
+    if (this.still === still) return;
+    this.still = still;
+    if (still) {
+      this.stop();
+      this.settle();
+    } else {
+      this.replay();
+    }
+  }
+
+  /** Paint the current frame into another 2D context (export). */
+  paintTo(ctx: CanvasRenderingContext2D, transparent: boolean): void {
+    const { width, height } = ctx.canvas;
+    ctx.save();
+    ctx.setTransform(width / this.width, 0, 0, height / this.height, 0, 0);
+    this.paint(ctx, transparent);
+    ctx.restore();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stop();
+    this.ro.disconnect();
+    this.io.disconnect();
+    this.canvas.removeEventListener("pointerdown", this.onDown);
+    this.canvas.removeEventListener("pointermove", this.onMove);
+    this.canvas.removeEventListener("pointerup", this.onUp);
+    this.canvas.removeEventListener("pointercancel", this.onUp);
+    this.canvas.removeEventListener("pointerleave", this.onLeave);
+    this.M.Composite.clear(this.engine.world, false);
+    this.M.Engine.clear(this.engine);
+  }
+
+  // ── World ──
+
+  private applyGravity(): void {
+    const a = (this.params.angle * Math.PI) / 180;
+    this.engine.gravity.x = Math.cos(a) * this.params.gravity;
+    this.engine.gravity.y = Math.sin(a) * this.params.gravity;
+    this.engine.gravity.scale = 0.001;
+  }
+
+  private applyMaterial(body: Body): void {
+    body.restitution = this.params.bounce;
+    body.friction = this.params.friction;
+    // Low static friction: a pill leaning on its end topples instead of
+    // standing upright in the pile.
+    body.frictionStatic = 0.05 + this.params.friction;
+    body.frictionAir = this.params.drag;
+  }
+
+  /** Gravity's dominant axis: the "floor" side and the entry side. */
+  private axis(): { x: number; y: number } {
+    const g = this.engine.gravity;
+    if (Math.hypot(g.x, g.y) < 0.02) return { x: 0, y: 0 };
+    return Math.abs(g.y) >= Math.abs(g.x)
+      ? { x: 0, y: Math.sign(g.y) }
+      : { x: Math.sign(g.x), y: 0 };
+  }
+
+  private buildWalls(): void {
+    const { M } = this;
+    if (this.walls.length) M.Composite.remove(this.engine.world, this.walls);
+    this.walls = [];
+    this.lidOn = false;
+    const W = this.width;
+    const H = this.height;
+    const ax = this.axis();
+    const zeroG = ax.x === 0 && ax.y === 0;
+    // Sides along the gravity axis reach far out past the entry edge, so a
+    // drop cannot spill sideways before it lands.
+    const reach = Math.max(W, H) * 3;
+    const opts = { isStatic: true, restitution: 0.2, friction: 0.6, label: "wall" };
+    const floorSide = (sx: number, sy: number): Body =>
+      sy !== 0
+        ? M.Bodies.rectangle(W / 2, sy > 0 ? H + WALL / 2 : -WALL / 2, W + reach * 2, WALL, opts)
+        : M.Bodies.rectangle(sx > 0 ? W + WALL / 2 : -WALL / 2, H / 2, WALL, H + reach * 2, opts);
+    const sides = (): Body[] => {
+      if (ax.y !== 0 || zeroG) {
+        const cy = ax.y > 0 ? H / 2 - reach / 2 : H / 2 + reach / 2;
+        const len = zeroG ? H : H + reach;
+        return [
+          M.Bodies.rectangle(-WALL / 2, zeroG ? H / 2 : cy, WALL, len, opts),
+          M.Bodies.rectangle(W + WALL / 2, zeroG ? H / 2 : cy, WALL, len, opts),
+        ];
+      }
+      const cx = ax.x > 0 ? W / 2 - reach / 2 : W / 2 + reach / 2;
+      return [
+        M.Bodies.rectangle(cx, -WALL / 2, W + reach, WALL, opts),
+        M.Bodies.rectangle(cx, H + WALL / 2, W + reach, WALL, opts),
+      ];
+    };
+    if (zeroG) {
+      // Weightless: a closed box (an open one would lose everything).
+      this.walls = [floorSide(0, 1), floorSide(0, -1), ...sides()];
+      this.lidOn = true;
+    } else {
+      this.walls.push(floorSide(ax.x, ax.y));
+      if (this.params.walls !== "floor") this.walls.push(...sides());
+    }
+    M.Composite.add(this.engine.world, this.walls);
+  }
+
+  /** Close the box once everything has dropped in (box walls only). */
+  private maybeLid(): void {
+    const ax = this.axis();
+    if (
+      this.lidOn ||
+      this.params.walls !== "box" ||
+      this.params.spawn === "rain" ||
+      this.queue.length ||
+      (ax.x === 0 && ax.y === 0)
+    ) {
+      return;
+    }
+    for (const l of this.live.values()) {
+      const b = l.body.bounds;
+      if (b.min.x < 0 || b.min.y < 0 || b.max.x > this.width || b.max.y > this.height) return;
+    }
+    const { M } = this;
+    const W = this.width;
+    const H = this.height;
+    const opts = { isStatic: true, restitution: 0.2, friction: 0.6, label: "wall" };
+    const lid =
+      ax.y !== 0
+        ? M.Bodies.rectangle(W / 2, ax.y > 0 ? -WALL / 2 : H + WALL / 2, W + WALL * 2, WALL, opts)
+        : M.Bodies.rectangle(ax.x > 0 ? -WALL / 2 : W + WALL / 2, H / 2, WALL, H + WALL * 2, opts);
+    this.walls.push(lid);
+    M.Composite.add(this.engine.world, lid);
+    this.lidOn = true;
+  }
+
+  private resize(): void {
+    const r = this.container.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width));
+    const h = Math.max(1, Math.round(r.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4e6 / (w * h)));
+    if (w === this.width && h === this.height && dpr === this.dpr) return;
+    this.width = w;
+    this.height = h;
+    if (dpr !== this.dpr) {
+      this.sprites.clear();
+      this.imageSprites = new WeakMap();
+    }
+    this.dpr = dpr;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.buildWalls();
+    // Bodies are placed, not carried: no frame draws between the old poses.
+    this.stepNo++;
+    // Keep everything inside the new frame and re-scale to the new unit.
+    for (const l of this.live.values()) {
+      const p = l.body.position;
+      this.M.Body.setPosition(l.body, {
+        x: clamp(p.x, l.geo.w / 2, w - l.geo.w / 2),
+        y: clamp(p.y, l.geo.h / 2 - h * 2, h - l.geo.h / 2),
+      });
+    }
+    this.syncBodies();
+    this.wakeBodies();
+    if (this.still) this.settle();
+    else this.wake();
+  }
+
+  // ── Bodies ──
+
+  private geometry(item: DropItem): Geometry {
+    const p = this.params;
+    const u = frameUnit(this.width, this.height);
+    const fontPx = (p.sizeMin + (p.sizeMax - p.sizeMin) * item.sizeT) * u;
+    const roundTo = (h: number) => p.radius * (h / 2);
+    const base: Geometry = { form: "rect", w: 0, h: 0, corner: 0, sides: 0, fontPx, iw: 0, ih: 0 };
+    if (item.kind === "shape") {
+      const s = fontPx * 2.4;
+      switch (item.shape ?? "circle") {
+        case "circle":
+          return { ...base, form: "circle", w: s, h: s };
+        case "square":
+          return { ...base, w: s, h: s, corner: roundTo(s) };
+        case "pill":
+          return { ...base, w: s * 2, h: s, corner: s / 2 };
+        case "triangle":
+          return { ...base, form: "poly", sides: 3, w: s * 1.2, h: s * 1.2, corner: roundTo(s) * 0.5 };
+        case "hexagon":
+          return { ...base, form: "poly", sides: 6, w: s, h: s, corner: roundTo(s) * 0.4 };
+        case "diamond":
+          return { ...base, form: "poly", sides: 4, w: s * 1.2, h: s * 1.2, corner: roundTo(s) * 0.5 };
+      }
+    }
+    if (item.kind === "image") {
+      const img = item.image;
+      const aspect = img && img.naturalHeight ? clamp(img.naturalWidth / img.naturalHeight, 0.4, 3) : 1;
+      if (p.style === "bare") {
+        const ih = fontPx * 2.4;
+        return { ...base, w: ih * aspect, h: ih, iw: ih * aspect, ih, corner: roundTo(ih) * 0.4 };
+      }
+      if (p.style === "circle") {
+        const d = fontPx * 3;
+        const fit = d * 0.6;
+        const iw = aspect >= 1 ? fit : fit * aspect;
+        return { ...base, form: "circle", w: d, h: d, iw, ih: aspect >= 1 ? fit / aspect : fit };
+      }
+      const h = fontPx * 2.6;
+      const ih = h * 0.56;
+      const w = ih * aspect + h * 0.5;
+      return { ...base, w, h, iw: ih * aspect, ih, corner: p.style === "pill" ? h / 2 : roundTo(h) };
+    }
+    if (item.kind === "emoji") {
+      const d = fontPx * 2.2;
+      return { ...base, form: "circle", w: d, h: d };
+    }
+    // Text.
+    const font = `${p.fontWeight} ${fontPx}px ${p.fontFamily}`;
+    const wKey = `${font}|${item.text ?? ""}`;
+    let tw = this.textWidths.get(wKey);
+    if (tw === undefined) {
+      const ctx = this.ctx;
+      if (this.paintFont !== font) {
+        ctx.font = font;
+        this.paintFont = font;
+      }
+      tw = ctx.measureText(item.text ?? "").width;
+      // Kept only once the fonts are in: a fallback face's width must not stick.
+      if (document.fonts.status === "loaded") {
+        if (this.textWidths.size > 2048) this.textWidths.clear();
+        this.textWidths.set(wKey, tw);
+      }
+    }
+    if (p.style === "bare") {
+      const h = fontPx * 1.15;
+      return { ...base, w: tw + fontPx * 0.15, h, corner: 0 };
+    }
+    if (p.style === "circle") {
+      const d = Math.max(tw + fontPx * 1.3, fontPx * 2.8);
+      return { ...base, form: "circle", w: d, h: d };
+    }
+    const h = fontPx * 2;
+    return { ...base, w: tw + fontPx * 1.7, h, corner: p.style === "pill" ? h / 2 : roundTo(h) };
+  }
+
+  private makeBody(geo: Geometry, x: number, y: number, angle: number): Body {
+    const { M } = this;
+    const opts: MatterNS.IChamferableBodyDefinition = { angle, label: "item" };
+    let body: Body;
+    if (geo.form === "circle") {
+      body = M.Bodies.circle(x, y, geo.w / 2, opts);
+    } else if (geo.form === "poly") {
+      const r = geo.w / 2;
+      body = M.Bodies.polygon(x, y, geo.sides, r, {
+        ...opts,
+        chamfer: geo.corner > 0.5 ? { radius: Math.min(geo.corner, r * 0.45) } : undefined,
+      });
+    } else {
+      const c = Math.min(geo.corner, geo.h / 2 - 0.01, geo.w / 2 - 0.01);
+      body = M.Bodies.rectangle(x, y, geo.w, geo.h, {
+        ...opts,
+        chamfer: c > 0.5 ? { radius: c } : undefined,
+      });
+    }
+    this.applyMaterial(body);
+    return body;
+  }
+
+  /** Bring the world in line with `items`: add, drop, re-shape. */
+  private syncBodies(): void {
+    const keep = new Set(this.items.map((i) => i.key));
+    for (const [key, l] of this.live) {
+      if (!keep.has(key)) {
+        this.M.Composite.remove(this.engine.world, l.body);
+        this.live.delete(key);
+        this.orderDirty = true;
+      }
+    }
+    this.queue = this.queue.filter((k) => keep.has(k));
+    for (const item of this.items) {
+      const geo = this.geometry(item);
+      const sig = signature(item, geo);
+      const l = this.live.get(item.key);
+      if (l) {
+        l.item = item;
+        l.to = hexToRgb(item.color);
+        if (l.sig !== sig) {
+          // Same spot, same spin — a new outline.
+          const { position, angle, velocity, angularVelocity } = l.body;
+          const next = this.makeBody(geo, position.x, position.y, angle);
+          this.M.Body.setVelocity(next, velocity);
+          this.M.Body.setAngularVelocity(next, angularVelocity);
+          this.M.Composite.remove(this.engine.world, l.body);
+          this.M.Composite.add(this.engine.world, next);
+          l.body = next;
+          l.geo = geo;
+          l.sig = sig;
+        }
+      } else if (!this.queue.includes(item.key) && this.started) {
+        this.queue.push(item.key);
+      }
+    }
+  }
+
+  private clearBodies(): void {
+    for (const l of this.live.values()) this.M.Composite.remove(this.engine.world, l.body);
+    this.live.clear();
+    this.orderDirty = true;
+    this.queue = [];
+    this.buildWalls();
+  }
+
+  private start(): void {
+    this.started = true;
+    this.queue = this.items.filter((i) => !this.live.has(i.key)).map((i) => i.key);
+    this.nextDrop = this.clock;
+    if (this.params.spawn === "all") {
+      // Everything at once, in a loose heap just past the entry edge.
+      while (this.queue.length) this.spawnNext(true);
+    }
+  }
+
+  /** A spawn point past the entry edge (or anywhere, weightless). */
+  private entryPoint(geo: Geometry, heap: boolean): { x: number; y: number } {
+    const W = this.width;
+    const H = this.height;
+    const ax = this.axis();
+    const m = Math.max(geo.w, geo.h);
+    const extra = heap ? Math.random() * Math.max(W, H) * 0.9 : 0;
+    if (ax.x === 0 && ax.y === 0) {
+      return { x: m / 2 + Math.random() * (W - m), y: m / 2 + Math.random() * (H - m) };
+    }
+    if (ax.y !== 0) {
+      const x = m / 2 + Math.random() * Math.max(1, W - m);
+      return { x, y: ax.y > 0 ? -m - extra : H + m + extra };
+    }
+    const y = m / 2 + Math.random() * Math.max(1, H - m);
+    return { x: ax.x > 0 ? -m - extra : W + m + extra, y };
+  }
+
+  private spawnNext(heap: boolean): void {
+    const key = this.queue.shift();
+    if (!key) return;
+    const item = this.items.find((i) => i.key === key);
+    if (!item) return;
+    const geo = this.geometry(item);
+    const p = this.entryPoint(geo, heap);
+    const body = this.makeBody(geo, p.x, p.y, (Math.random() - 0.5) * 0.5);
+    const ax = this.axis();
+    if (ax.x === 0 && ax.y === 0) {
+      this.M.Body.setVelocity(body, { x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 3 });
+    }
+    this.M.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.06);
+    this.M.Composite.add(this.engine.world, body);
+    const col = hexToRgb(item.color);
+    this.live.set(key, {
+      item,
+      body,
+      geo,
+      sig: signature(item, geo),
+      col,
+      to: col,
+      css: "",
+      inkCss: "",
+      font: "",
+      fontOf: null,
+      fontParams: null,
+      sprite: null,
+      spriteKey: "",
+      born: this.born++,
+      px: p.x,
+      py: p.y,
+      pa: body.angle,
+      pStep: -1,
+    });
+    this.orderDirty = true;
+  }
+
+  /** Re-drop the body from the entry edge. */
+  private recycle(l: Live): void {
+    const p = this.entryPoint(l.geo, false);
+    this.M.Sleeping.set(l.body, false);
+    this.M.Body.setPosition(l.body, p);
+    this.M.Body.setVelocity(l.body, { x: 0, y: 0 });
+    this.M.Body.setAngularVelocity(l.body, (Math.random() - 0.5) * 0.06);
+    l.born = this.born++;
+    this.orderDirty = true;
+  }
+
+  /** Spawn / rain / recycle — once per physics step. */
+  private tick(): void {
+    const p = this.params;
+    if (this.queue.length && this.clock >= this.nextDrop) {
+      this.spawnNext(false);
+      this.nextDrop = this.clock + p.staggerMs;
+    } else if (!this.queue.length && p.spawn === "rain" && this.clock >= this.nextDrop && this.live.size) {
+      let oldest: Live | null = null;
+      for (const l of this.live.values()) {
+        if (this.drag?.body === l.body) continue;
+        if (!oldest || l.born < oldest.born) oldest = l;
+      }
+      if (oldest) this.recycle(oldest);
+      this.nextDrop = this.clock + Math.max(p.staggerMs, 120) * 2;
+    }
+    // Anything that left the frame (thrown, slid off an open side) drops in again.
+    const W = this.width;
+    const H = this.height;
+    const ax = this.axis();
+    for (const l of this.live.values()) {
+      if (this.drag?.body === l.body) continue;
+      const { x, y } = l.body.position;
+      const m = Math.max(l.geo.w, l.geo.h) * 2;
+      const far = Math.max(W, H) * 3;
+      const out =
+        x < -m || x > W + m || y < -m || y > H + m
+          ? // Past the entry side only counts when it is very far (still dropping in).
+            (ax.y < 0 && y > H + m && y < H + far) ||
+            (ax.y > 0 && y < -m && y > -far) ||
+            (ax.x < 0 && x > W + m && x < W + far) ||
+            (ax.x > 0 && x < -m && x > -far)
+            ? false
+            : true
+          : false;
+      if (out) this.recycle(l);
+    }
+    this.maybeLid();
+  }
+
+  /** Reduced motion: drop everything and run the world to rest, off-screen. */
+  private settle(): void {
+    this.clearBodies();
+    this.started = true;
+    this.queue = this.items.map((i) => i.key);
+    while (this.queue.length) this.spawnNext(true);
+    for (let i = 0; i < 900; i++) {
+      this.M.Engine.update(this.engine, STEP_MS);
+      this.clock += STEP_MS;
+      this.tick();
+    }
+    this.snapColours();
+    this.paint(this.ctx, false, true);
+  }
+
+  // ── Loop ──
+
+  private loop = (): void => {
+    if (this.raf || this.disposed || this.still || !this.visible) return;
+    this.last = performance.now();
+    this.acc = 0;
+    // A fresh run: the poses snapshotted before the stop are stale.
+    this.stepNo++;
+    this.setIdle(false);
+    const frame = (now: number) => {
+      this.raf = requestAnimationFrame(frame);
+      const dt = Math.min(100, now - this.last);
+      this.last = now;
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= STEP_MS && steps < 3) {
+        this.snapshot();
+        this.M.Engine.update(this.engine, STEP_MS);
+        this.clock += STEP_MS;
+        this.tick();
+        this.rest();
+        this.acc -= STEP_MS;
+        steps++;
+      }
+      if (steps === 3) this.acc = 0;
+      // The physics runs at a fixed 60 Hz; the display does not tick in step
+      // with it (a frame's dt lands a hair either side of 16.7 ms, or 8.3 ms
+      // at 120 Hz), so drawing the latest step repeated a picture one frame
+      // and jumped two steps the next — a judder the owner saw as lag at a
+      // full 60 fps. Draw each body where it is between its last two steps.
+      this.alpha = Math.min(1, this.acc / STEP_MS);
+      const easing = this.easeColours(dt / 1000);
+      // Nothing left to move or fade: one last frame with every word drawn as
+      // text (crisp), then stop until something wakes it.
+      if (!easing && this.atRest()) {
+        this.alpha = 1;
+        this.paint(this.ctx, false, true);
+        this.stop();
+        this.setIdle(true);
+      } else {
+        this.paint(this.ctx, false, true, true);
+      }
+    };
+    this.raf = requestAnimationFrame(frame);
+  };
+
+  private stop(): void {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.alpha = 1;
+  }
+
+  /** Each body's pose before the step about to run (see `alpha`). */
+  private snapshot(): void {
+    for (const l of this.live.values()) {
+      const b = l.body;
+      l.px = b.position.x;
+      l.py = b.position.y;
+      l.pa = b.angle;
+      l.pStep = this.stepNo;
+    }
+    this.stepNo++;
+  }
+
+  /** Something changed: run the loop again (or paint once, off-screen). */
+  private wake(): void {
+    this.quiet = 0;
+    if (this.raf) return;
+    if (this.visible && !this.still && !this.disposed) this.loop();
+    else this.paintIfIdle();
+  }
+
+  private wakeBodies(): void {
+    this.quiet = 0;
+    for (const l of this.live.values()) this.M.Sleeping.set(l.body, false);
+  }
+
+  /** `data-idle` on the canvas while the loop is stopped at rest (QA reads it). */
+  private setIdle(idle: boolean): void {
+    if (this.idle === idle) return;
+    this.idle = idle;
+    if (idle) this.canvas.dataset.idle = "";
+    else delete this.canvas.dataset.idle;
+  }
+
+  /** Nothing to do until input: no drop pending, no rain, no drag, all asleep. */
+  private atRest(): boolean {
+    if (this.queue.length || this.drag || !this.started) return false;
+    if (this.params.spawn === "rain" && this.live.size) return false;
+    for (const l of this.live.values()) if (!l.body.isSleeping) return false;
+    return true;
+  }
+
+  /** A pile that has stopped — but jitters just above matter's own sleep
+   *  threshold, as big stacks do — is put to sleep, so the loop can stop. */
+  private rest(): void {
+    if (this.drag || this.queue.length) {
+      this.quiet = 0;
+      return;
+    }
+    let awake = 0;
+    for (const l of this.live.values()) {
+      const b = l.body;
+      if (b.isSleeping) continue;
+      awake++;
+      if (b.speed > QUIET_SPEED || Math.abs(b.angularVelocity) > QUIET_SPIN) {
+        this.quiet = 0;
+        return;
+      }
+    }
+    if (!awake || ++this.quiet < QUIET_STEPS) return;
+    this.quiet = 0;
+    for (const l of this.live.values()) this.M.Sleeping.set(l.body, true);
+  }
+
+  /** Paint once when the loop is not running (off-screen, before the drop). */
+  private paintIfIdle(): void {
+    if (this.raf) return;
+    this.snapColours();
+    this.paint(this.ctx, false, true);
+  }
+
+  private snapColours(): void {
+    for (const l of this.live.values()) {
+      l.to = hexToRgb(l.item.color);
+      l.col = l.to;
+      l.css = "";
+    }
+    this.bg = hexToRgb(this.params.background);
+  }
+
+  /** Ease the colours toward their targets; false once they have all arrived. */
+  private easeColours(dt: number): boolean {
+    const k = 1 - Math.exp(-dt / COLOUR_TAU_S);
+    let moving = false;
+    const bgTo = hexToRgb(this.params.background);
+    if (!sameRgb(this.bg, bgTo)) {
+      this.bg = near(this.bg, bgTo) ? bgTo : easeRgb(this.bg, bgTo, k);
+      moving = true;
+    }
+    for (const l of this.live.values()) {
+      if (l.col === l.to) continue;
+      l.col = near(l.col, l.to) ? l.to : easeRgb(l.col, l.to, k);
+      l.css = "";
+      moving = true;
+    }
+    return moving;
+  }
+
+  // ── Paint ──
+
+  /** `moving`: a frame in motion — words are blitted from per-body bitmaps
+   *  (a canvas fillText re-uploads its glyphs every frame: at 96 words that
+   *  was ~70 % of the main thread at 4× CPU). Frames at rest, still piles and
+   *  exports draw real text. */
+  private paint(ctx: CanvasRenderingContext2D, transparent: boolean, own = false, moving = false): void {
+    const p = this.params;
+    if (own) ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (transparent) ctx.clearRect(0, 0, this.width, this.height);
+    else {
+      ctx.fillStyle = rgbCss(this.bg);
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+    // Each body sets the transform from `base` instead of save/restore, so the
+    // font and text alignment carry over from body to body.
+    const base = ctx.getTransform();
+    this.paintFont = "";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const l of this.paintOrder()) this.paintBody(ctx, l, p, own, moving, base);
+    ctx.setTransform(base);
+  }
+
+  private setFont(ctx: CanvasRenderingContext2D, font: string): void {
+    if (this.paintFont === font) return;
+    ctx.font = font;
+    this.paintFont = font;
+  }
+
+  /** A body's word, drawn once at the backing-store scale, centred like fillText. */
+  private textSprite(l: Live, fill: string): HTMLCanvasElement | null {
+    const key = `${l.font}|${fill}|${l.item.text ?? ""}|${this.dpr}`;
+    if (l.sprite && l.spriteKey === key) return l.sprite;
+    const { geo } = l;
+    const sprite = l.sprite ?? document.createElement("canvas");
+    sprite.width = Math.ceil((geo.w + geo.fontPx) * this.dpr);
+    sprite.height = Math.ceil(geo.fontPx * 2 * this.dpr);
+    const sctx = sprite.getContext("2d");
+    if (!sctx) return null;
+    sctx.setTransform(this.dpr, 0, 0, this.dpr, sprite.width / 2, sprite.height / 2);
+    sctx.font = l.font;
+    sctx.textAlign = "center";
+    sctx.textBaseline = "middle";
+    sctx.fillStyle = fill;
+    sctx.fillText(l.item.text ?? "", 0, geo.fontPx * 0.04);
+    l.sprite = sprite;
+    l.spriteKey = key;
+    return sprite;
+  }
+
+  /** An image drawn once at `w × h` CSS px at the backing-store scale. */
+  private imageSprite(img: HTMLImageElement, w: number, h: number): HTMLCanvasElement | null {
+    const pw = Math.max(1, Math.round(w * this.dpr));
+    const ph = Math.max(1, Math.round(h * this.dpr));
+    const key = `${pw}x${ph}`;
+    let sizes = this.imageSprites.get(img);
+    if (!sizes) {
+      sizes = new Map();
+      this.imageSprites.set(img, sizes);
+    }
+    let sprite = sizes.get(key);
+    if (sprite) return sprite;
+    if (sizes.size > 64) sizes.clear();
+    sprite = document.createElement("canvas");
+    sprite.width = pw;
+    sprite.height = ph;
+    const sctx = sprite.getContext("2d");
+    if (!sctx) return null;
+    sctx.drawImage(img, 0, 0, pw, ph);
+    sizes.set(key, sprite);
+    return sprite;
+  }
+
+  /** One emoji at `size` CSS px, rasterised at the backing-store scale. */
+  private emojiSprite(text: string, size: number): HTMLCanvasElement | null {
+    const key = `${text}|${size.toFixed(2)}`;
+    let sprite = this.sprites.get(key);
+    if (sprite) return sprite;
+    if (this.sprites.size > 256) this.sprites.clear();
+    sprite = document.createElement("canvas");
+    const box = Math.ceil(size * 1.6 * this.dpr);
+    sprite.width = box;
+    sprite.height = box;
+    const sctx = sprite.getContext("2d");
+    if (!sctx) return null;
+    sctx.font = `${size * this.dpr}px ${EMOJI_FONT}`;
+    sctx.textAlign = "center";
+    sctx.textBaseline = "middle";
+    sctx.fillStyle = "#000";
+    sctx.fillText(text, box / 2, box / 2 + size * 0.06 * this.dpr);
+    this.sprites.set(key, sprite);
+    return sprite;
+  }
+
+  /** `live` sorted by `born` — re-sorted only after a spawn, recycle or grab. */
+  private paintOrder(): Live[] {
+    if (this.orderDirty) {
+      this.order = [...this.live.values()].sort((a, b) => a.born - b.born);
+      this.orderDirty = false;
+    }
+    return this.order;
+  }
+
+  private shapePath(ctx: CanvasRenderingContext2D, l: Live): void {
+    const { geo, body } = l;
+    ctx.beginPath();
+    if (geo.form === "circle") {
+      ctx.arc(0, 0, geo.w / 2, 0, Math.PI * 2);
+    } else if (geo.form === "poly") {
+      // The body's own (chamfered) outline, back in local space.
+      const { x, y } = body.position;
+      const c = Math.cos(-body.angle);
+      const s = Math.sin(-body.angle);
+      body.vertices.forEach((v: Vec, i: number) => {
+        const dx = v.x - x;
+        const dy = v.y - y;
+        const lx = dx * c - dy * s;
+        const ly = dx * s + dy * c;
+        if (i === 0) ctx.moveTo(lx, ly);
+        else ctx.lineTo(lx, ly);
+      });
+      ctx.closePath();
+    } else {
+      const c = Math.min(geo.corner, geo.h / 2, geo.w / 2);
+      ctx.roundRect(-geo.w / 2, -geo.h / 2, geo.w, geo.h, c);
+    }
+  }
+
+  private paintBody(
+    ctx: CanvasRenderingContext2D,
+    l: Live,
+    p: DropParams,
+    own: boolean,
+    moving: boolean,
+    base: DOMMatrix,
+  ): void {
+    const { body, geo, item } = l;
+    if (!l.css) {
+      l.css = rgbCss(l.col);
+      l.inkCss = rgbCss(luma(l.col) > 0.6 ? INK_DARK : INK_LIGHT);
+    }
+    const colour = l.css;
+    const ink = p.ink ? p.ink : l.inkCss;
+    const line = Math.max(1.5, geo.fontPx * 0.1);
+    ctx.setTransform(base);
+    let { x, y } = body.position;
+    let a = body.angle;
+    // Between the last two steps — only a body that took that step from its
+    // snapshot (not one spawned, re-dropped or rebuilt since) and was not
+    // moved farther than a throw can carry it in one step.
+    const k = this.alpha;
+    if (moving && k < 1 && l.pStep === this.stepNo - 1) {
+      const dx = x - l.px;
+      const dy = y - l.py;
+      if (dx * dx + dy * dy < TELEPORT_PX * TELEPORT_PX) {
+        x = l.px + dx * k;
+        y = l.py + dy * k;
+        a = l.pa + (a - l.pa) * k;
+      }
+    }
+    ctx.translate(x, y);
+    ctx.rotate(a);
+
+    const chip = item.kind === "shape" || p.style !== "bare";
+    if (chip) {
+      this.shapePath(ctx, l);
+      if (p.filled) {
+        ctx.fillStyle = colour;
+        ctx.fill();
+      } else {
+        ctx.fillStyle = rgbCss(this.bg);
+        ctx.fill();
+        ctx.lineWidth = line;
+        ctx.strokeStyle = colour;
+        ctx.stroke();
+      }
+    }
+
+    if (item.kind === "text") {
+      if (l.fontOf !== geo || l.fontParams !== p) {
+        l.font = `${p.fontWeight} ${geo.fontPx}px ${p.fontFamily}`;
+        l.fontOf = geo;
+        l.fontParams = p;
+      }
+      const fill = chip && p.filled ? ink : colour;
+      // Mid-fade the colour changes every frame: draw it as text.
+      const sprite = moving && l.col === l.to ? this.textSprite(l, fill) : null;
+      if (sprite) {
+        const w = sprite.width / this.dpr;
+        const h = sprite.height / this.dpr;
+        ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+      } else {
+        this.setFont(ctx, l.font);
+        ctx.fillStyle = fill;
+        // Optical centre: cap height sits a touch high on "middle".
+        ctx.fillText(item.text ?? "", 0, geo.fontPx * 0.04);
+      }
+    } else if (item.kind === "emoji") {
+      const size = chip ? geo.fontPx * 1.25 : geo.fontPx * 1.75;
+      // Live frames blit a cached sprite; exports draw the glyph at their own scale.
+      const sprite = own ? this.emojiSprite(item.text ?? "", size) : null;
+      if (sprite) {
+        const s = sprite.width / this.dpr;
+        ctx.drawImage(sprite, -s / 2, -s / 2, s, s);
+      } else {
+        this.setFont(ctx, `${size}px ${EMOJI_FONT}`);
+        ctx.fillStyle = "#000";
+        ctx.fillText(item.text ?? "", 0, size * 0.06);
+      }
+    } else if (item.kind === "image" && item.image?.complete && item.image.naturalWidth) {
+      if (!chip) {
+        ctx.save();
+        this.shapePath(ctx, l);
+        ctx.clip();
+      }
+      const src = (own && this.imageSprite(item.image, geo.iw, geo.ih)) || item.image;
+      ctx.drawImage(src, -geo.iw / 2, -geo.ih / 2, geo.iw, geo.ih);
+      if (!chip) ctx.restore();
+    }
+  }
+
+  // ── Pointer ──
+
+  private local(e: PointerEvent): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) / r.width) * this.width,
+      y: ((e.clientY - r.top) / r.height) * this.height,
+    };
+  }
+
+  private track(e: PointerEvent): { x: number; y: number } {
+    const pt = this.local(e);
+    const t = performance.now();
+    const prev = this.pointer;
+    if (prev && t > prev.t) {
+      // Velocity in px per physics step, smoothed over the last few moves.
+      const k = Math.min(1, (t - prev.t) / 40);
+      const vx = ((pt.x - prev.x) / (t - prev.t)) * STEP_MS;
+      const vy = ((pt.y - prev.y) / (t - prev.t)) * STEP_MS;
+      this.pointer = { ...pt, t, vx: prev.vx + (vx - prev.vx) * k, vy: prev.vy + (vy - prev.vy) * k };
+    } else {
+      this.pointer = { ...pt, t, vx: 0, vy: 0 };
+    }
+    return pt;
+  }
+
+  /** Is the point inside this (single-part) body? Query.point without its arrays. */
+  private hits(b: Body, pt: Vec): boolean {
+    return this.M.Bounds.contains(b.bounds, pt) && this.M.Vertices.contains(b.vertices, pt);
+  }
+
+  private onDown = (e: PointerEvent): void => {
+    if (!this.params.grab || this.still) return;
+    const pt = this.track(e);
+    // Topmost first.
+    const order = this.paintOrder();
+    let hit: Body | undefined;
+    for (let i = order.length - 1; i >= 0 && !hit; i--) if (this.hits(order[i].body, pt)) hit = order[i].body;
+    if (!hit) return;
+    e.preventDefault();
+    this.canvas.setPointerCapture(e.pointerId);
+    this.M.Sleeping.set(hit, false);
+    const constraint = this.M.Constraint.create({
+      pointA: { x: pt.x, y: pt.y },
+      bodyB: hit,
+      pointB: { x: pt.x - hit.position.x, y: pt.y - hit.position.y },
+      stiffness: 0.2,
+      damping: 0.08,
+      length: 0,
+    });
+    this.M.Composite.add(this.engine.world, constraint);
+    this.drag = { constraint, body: hit, id: e.pointerId };
+    this.canvas.dataset.grabbing = "";
+    // Bring it to the front.
+    for (const l of this.live.values()) if (l.body === hit) l.born = this.born++;
+    this.orderDirty = true;
+    this.wake();
+  };
+
+  private onMove = (e: PointerEvent): void => {
+    const pt = this.track(e);
+    if (this.drag && e.pointerId === this.drag.id) {
+      this.drag.constraint.pointA = { x: pt.x, y: pt.y };
+      this.M.Sleeping.set(this.drag.body, false);
+      this.wake();
+      return;
+    }
+    if (this.params.grab && !this.still) {
+      let over = false;
+      for (const l of this.live.values()) {
+        if (this.hits(l.body, pt)) {
+          over = true;
+          break;
+        }
+      }
+      if (over) this.canvas.dataset.over = "";
+      else delete this.canvas.dataset.over;
+    }
+    const push = this.params.hoverPush;
+    const ptr = this.pointer;
+    if (!push || this.still || !ptr || e.pointerType !== "mouse") return;
+    const speed = Math.hypot(ptr.vx, ptr.vy);
+    if (speed < 0.5) return;
+    const R = 90 * frameUnit(this.width, this.height);
+    let pushed = false;
+    for (const l of this.live.values()) {
+      const b = l.body;
+      const dx = b.position.x - pt.x;
+      const dy = b.position.y - pt.y;
+      const reach = R + Math.max(l.geo.w, l.geo.h) / 2;
+      const d = Math.hypot(dx, dy);
+      if (d > reach) continue;
+      const fall = 1 - d / reach;
+      const f = push * fall * b.mass * 0.00012 * Math.min(speed, 40);
+      // Along the cursor's motion, plus a little away from it.
+      const nx = ptr.vx / speed + (dx / (d || 1)) * 0.5;
+      const ny = ptr.vy / speed + (dy / (d || 1)) * 0.5;
+      this.M.Sleeping.set(b, false);
+      this.M.Body.applyForce(b, b.position, { x: nx * f, y: ny * f });
+      pushed = true;
+    }
+    if (pushed) this.wake();
+  };
+
+  private onUp = (e: PointerEvent): void => {
+    const drag = this.drag;
+    if (!drag || e.pointerId !== drag.id) return;
+    this.track(e);
+    this.M.Composite.remove(this.engine.world, drag.constraint);
+    this.drag = null;
+    delete this.canvas.dataset.grabbing;
+    const ptr = this.pointer;
+    if (ptr) {
+      const k = this.params.throwStrength;
+      const max = 60;
+      this.M.Body.setVelocity(drag.body, {
+        x: clamp(ptr.vx * k, -max, max),
+        y: clamp(ptr.vy * k, -max, max),
+      });
+    }
+    if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    this.wake();
+  };
+
+  private onLeave = (): void => {
+    if (!this.drag) this.pointer = null;
+    delete this.canvas.dataset.over;
+  };
+}
+
+```
